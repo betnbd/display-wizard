@@ -12,7 +12,10 @@ import SwiftUI
 }
 
 @MainActor final class AppModel: ObservableObject {
-    @Published var displays: [DisplayInfo] = []
+    @Published private(set) var displays: [DisplayInfo] = [] {
+        didSet { modeChoices = displays.map(ModeChoices.init) }
+    }
+    private(set) var modeChoices: [ModeChoices] = []
     @Published var brightness: [UInt32: Double] = [:]
     @Published var brightnessDetails: [UInt32: String] = [:]
     @Published var preferences = Preferences.load()
@@ -97,6 +100,8 @@ import SwiftUI
             guard let self else { return }
             for display in newDisplays {
                 guard !Task.isCancelled else { return }
+                // A queued write supplies the next reading. Avoid blocking it behind a DDC query.
+                if self.pendingBrightnessWrites.contains(display.id) { continue }
                 let revision = self.writeRevisions[display.id, default: 0]
                 let status = await self.services.brightness(display.id)
                 guard !Task.isCancelled, self.refreshGeneration == generation else { return }
@@ -156,7 +161,7 @@ import SwiftUI
     }
     private func cancelMatchRequest() {
         matchRequest += 1
-        matchingInProgress = false
+        if matchingInProgress { matchingInProgress = false }
     }
     var matchUnavailableReason: String? {
         if matchingInProgress { return "Brightness matching is already in progress." }
@@ -288,6 +293,13 @@ import SwiftUI
         notice = "Visual match saved. Linked adjustments now use your calibration."
         return true
     }
+    private func recordBrightness(_ value: Double, for display: DisplayInfo) {
+        writeRevisions[display.id, default: 0] += 1
+        pendingBrightnessWrites.remove(display.id)
+        brightnessTasks[display.id] = nil
+        if brightness[display.id] != value { brightness[display.id] = value }
+        brightnessDetails[display.id] = display.isBuiltin ? "Built-in hardware brightness" : "DDC hardware brightness"
+    }
     private func queueBrightness(_ value: Double, for display: DisplayInfo, completion: ((Bool) -> Void)? = nil) {
         guard value.isFinite, displays.contains(where: { $0.id == display.id && $0.stableID == display.stableID }) else { completion?(false); return }
         let bounded = min(1, max(0, value))
@@ -302,9 +314,7 @@ import SwiftUI
                 try await Task.sleep(for: .milliseconds(100))
                 try await self.services.setBrightness(display.id, bounded)
                 guard self.writeRevisions[display.id] == revision else { return }
-                self.pendingBrightnessWrites.remove(display.id)
-                self.brightnessTasks[display.id] = nil
-                self.brightnessDetails[display.id] = display.isBuiltin ? "Built-in hardware brightness" : "DDC hardware brightness"
+                self.recordBrightness(bounded, for: display)
                 self.remember()
                 completion?(true)
             } catch is CancellationError {
@@ -420,20 +430,19 @@ import SwiftUI
                 do {
                     try await self.services.setBrightness(display.id, value)
                     guard self.writeRevisions[display.id] == revisions[display.id] else { continue }
-                    self.pendingBrightnessWrites.remove(display.id)
-                    self.brightness[display.id] = value
-                    // Invalidate reads that began while this write was in flight.
-                    self.writeRevisions[display.id, default: 0] += 1
+                    self.recordBrightness(value, for: display)
                     applied += 1
                 } catch {
                     guard self.writeRevisions[display.id] == revisions[display.id] else { continue }
                     self.pendingBrightnessWrites.remove(display.id)
+                    self.brightness.removeValue(forKey: display.id)
                     errors.append("\(display.name): \(error.localizedDescription)")
                 }
             }
             let persisted = applied == 0 || self.remember()
             if !errors.isEmpty {
                 self.notice = errors.joined(separator: "\n")
+                self.refresh()
             } else if let presetName, applied > 0, persisted {
                 self.notice = "Applied \(presetName) to \(applied) display\(applied == 1 ? "" : "s")."
             }

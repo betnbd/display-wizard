@@ -50,7 +50,7 @@ struct WizardView: View {
                     if session.showSettings {
                         WizardSettingsView(model: model)
                     } else {
-                        ForEach(model.displays) { display in DisplayCard(model: model, display: display) }
+                        ForEach(model.modeChoices) { choices in DisplayCard(model: model, modes: choices) }
                         presets
                     }
                     if model.displays.isEmpty {

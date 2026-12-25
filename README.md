@@ -13,7 +13,7 @@ A compact native macOS menu-bar utility for display brightness and scaling. Requ
 - Hardware brightness for the built-in display and compatible external monitors.
 - Scale buttons based on native panel pixels. Approximate values reflect available macOS modes; exact resolutions and percentages are in each display’s **⋯** menu.
 - **Link brightness** preserves percentage-point offsets. **Match** estimates comparable brightness on supported displays, then links their brightness curves. **Fine-tune** saves a visual calibration. Status distinguishes offsets, estimates, calibration, and paused linking.
-- **Brightness presets** saves and applies named per-display brightness values.
+- **Brightness presets** saves named levels for each display. Applying a preset updates the last saved brightness on each successful write. If a write fails, the app refreshes the hardware reading and reports the error.
 - **Control–Option–Up/Down** adjusts brightness on the display under the pointer, with a small feedback overlay.
 - Display **⋯** menus include resolution favorites, refresh rate, main-display selection, and a shortcut for rotation.
 - Resolution changes require confirmation within 15 seconds or revert automatically.
@@ -92,6 +92,8 @@ checks needed for brightness, hotkeys, sleep/wake, and reconnection.
 ## Implementation
 
 SwiftUI views are separated into the main dropdown, display card, and settings. Shared typography follows the app’s reading size and macOS appearance. `AppModel` coordinates display lifecycle, writes, previews, and persistence. Its injectable service boundary supports simulated recovery tests. `HardwareService` serializes blocking hardware traffic off the main thread. Pure helpers calculate scale choices, linked offsets, and estimated brightness targets.
+
+Display Wizard groups resolutions once per display refresh. Scale buttons, favorites and refresh-rate menus reuse that snapshot as brightness changes. A refresh skips brightness queries for displays with pending writes so a slow monitor read cannot delay the queued adjustment.
 
 `DisplayBackend` uses CoreGraphics, private DisplayServices interfaces, and the bundled MIT-licensed [m1ddc](https://github.com/waydabber/m1ddc) helper. Vendor source and license are retained in `Vendor/m1ddc`; generated helper binaries and build caches are excluded from Git. Artwork provenance is in `Assets/README.md`.
 

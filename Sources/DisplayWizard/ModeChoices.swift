@@ -1,24 +1,43 @@
 import Foundation
 
-/// Resolution menus preserve the current refresh rate where possible.
-enum ModeChoices {
+/// A single display snapshot supplies scale buttons, resolution and refresh menus, and favorites.
+struct ModeChoices: Identifiable {
+    let display: DisplayInfo
+    var id: UInt32 { display.id }
+    let current: DisplayModeInfo?
+    let refreshRates: [DisplayModeInfo]
+    let grouped: [DisplayModeInfo]
+    let scalePresets: [DisplayModeInfo]
+    private let preferred: [FavoriteResolution: DisplayModeInfo]
+
+    init(_ display: DisplayInfo) {
+        self.display = display
+        let current = display.modes.first { $0.id == display.currentModeID }
+        self.current = current
+        let groups = Dictionary(grouping: display.modes, by: FavoriteResolution.init(mode:))
+        refreshRates = current.flatMap { groups[FavoriteResolution(mode: $0)] } ?? []
+        let target = current?.refreshRate ?? 60
+        let preferred = groups.compactMapValues { modes in
+            modes.min { lhs, rhs in
+                if lhs.id == display.currentModeID { return true }
+                if rhs.id == display.currentModeID { return false }
+                return abs(lhs.refreshRate - target) < abs(rhs.refreshRate - target)
+            }
+        }
+        self.preferred = preferred
+        grouped = preferred.values.sorted {
+            if $0.width != $1.width { return $0.width < $1.width }
+            if $0.height != $1.height { return $0.height < $1.height }
+            return $0.pixelWidth > $1.pixelWidth
+        }
+        scalePresets = Self.presets(grouped, for: display)
+    }
+
     static func refreshLabel(_ value: Double) -> String {
         guard value > 0 else { return "Adaptive" }
         return abs(value - value.rounded()) < 0.01 ? "\(Int(value.rounded())) Hz" : String(format: "%.2f Hz", value)
     }
 
-    static func grouped(_ display: DisplayInfo) -> [DisplayModeInfo] {
-        let current = display.modes.first { $0.id == display.currentModeID }
-        let groups = Dictionary(grouping: display.modes) { "\($0.width):\($0.height):\($0.isHiDPI)" }
-        return groups.values.compactMap { modes in
-            modes.min { lhs, rhs in
-                if lhs.id == display.currentModeID { return true }
-                if rhs.id == display.currentModeID { return false }
-                let target = current?.refreshRate ?? 60
-                return abs(lhs.refreshRate - target) < abs(rhs.refreshRate - target)
-            }
-        }.sorted { $0.width != $1.width ? $0.width < $1.width : $0.pixelWidth > $1.pixelWidth }
-    }
     /// Scale is physical panel pixels per logical pixel, not render-buffer density.
     static func scale(_ mode: DisplayModeInfo, for display: DisplayInfo) -> Double? {
         guard let width = display.nativeWidth, let height = display.nativeHeight,
@@ -47,34 +66,33 @@ enum ModeChoices {
 
     /// Each benchmark selects a real available mode within 6%, retaining its
     /// actual scale label. Equal logical sizes prefer HiDPI, then active refresh.
-    static func scalePresets(_ display: DisplayInfo) -> [DisplayModeInfo] {
-        let candidates = grouped(display).filter { scale($0, for: display) != nil }
-        var seen: Set<Int32> = []
-        let choices = [1.0, 1.25, 1.5, 1.75, 2.0].compactMap { benchmark -> DisplayModeInfo? in
-            let nearby = candidates.filter { abs(scale($0, for: display)! / benchmark - 1) <= 0.06 }
-            guard let best = nearby.min(by: { lhs, rhs in
-                let left = abs(scale(lhs, for: display)! - benchmark)
-                let right = abs(scale(rhs, for: display)! - benchmark)
-                if abs(left - right) > 0.00001 { return left < right }
-                if lhs.isHiDPI != rhs.isHiDPI { return lhs.isHiDPI }
-                if lhs.id == display.currentModeID { return true }
-                if rhs.id == display.currentModeID { return false }
-                return lhs.id < rhs.id
-            }), seen.insert(best.id).inserted else { return nil }
-            return best
+    private static func presets(_ modes: [DisplayModeInfo], for display: DisplayInfo) -> [DisplayModeInfo] {
+        let candidates = modes.compactMap { mode in
+            scale(mode, for: display).map { (mode: mode, scale: $0) }
         }
-        return choices.sorted { scale($0, for: display)! < scale($1, for: display)! }
+        var seen: Set<Int32> = []
+        return [1.0, 1.25, 1.5, 1.75, 2.0].compactMap { benchmark -> DisplayModeInfo? in
+            let nearby = candidates.lazy.filter { abs($0.scale / benchmark - 1) <= 0.06 }
+            guard let best = nearby.min(by: { lhs, rhs in
+                let left = abs(lhs.scale - benchmark)
+                let right = abs(rhs.scale - benchmark)
+                if abs(left - right) > 0.00001 { return left < right }
+                if lhs.mode.isHiDPI != rhs.mode.isHiDPI { return lhs.mode.isHiDPI }
+                if lhs.mode.id == display.currentModeID { return true }
+                if rhs.mode.id == display.currentModeID { return false }
+                return lhs.mode.id < rhs.mode.id
+            }), seen.insert(best.mode.id).inserted else { return nil }
+            return best.mode
+        }
     }
 
-    static func favorites(_ favorites: [FavoriteResolution], for display: DisplayInfo) -> [DisplayModeInfo] {
-        let grouped = grouped(display)
+    func favorites(_ favorites: [FavoriteResolution]) -> [DisplayModeInfo] {
         // Unavailable favorites stay saved so they return with the same display
         // connection, but only currently selectable modes appear in the menu.
         var seen: Set<FavoriteResolution> = []
         return favorites.compactMap { favorite in
             guard seen.insert(favorite).inserted else { return nil }
-            return grouped.first { FavoriteResolution(mode: $0) == favorite }
+            return preferred[favorite]
         }
     }
-
 }

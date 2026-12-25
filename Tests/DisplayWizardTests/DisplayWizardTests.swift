@@ -98,7 +98,12 @@ struct ModeChoicesTests {
     }
     @Test func groupedPreservesCurrentRefreshRate() {
         let modes = [mode(1, 1920, 120), mode(2, 1920, 60), mode(3, 2560, 60), mode(4, 2560, 120)]
-        let grouped = ModeChoices.grouped(display(modes: modes, current: 1))
-        #expect(grouped.map(\.id) == [1, 4])
+        let choices = ModeChoices(display(modes: modes, current: 1))
+        #expect(choices.grouped.map(\.id) == [1, 4])
+        #expect(choices.refreshRates.map(\.id) == [1, 2])
+        #expect(choices.current?.id == 1)
+        let slower = ModeChoices(display(modes: modes, current: 2))
+        #expect(slower.grouped.map(\.id) == [2, 3])
+        #expect(slower.favorites([FavoriteResolution(mode: modes[3])]).map(\.id) == [3])
     }
 }
