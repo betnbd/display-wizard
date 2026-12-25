@@ -3,8 +3,9 @@ import AppKit
 
 struct DisplayCard: View {
     @ObservedObject var model: AppModel
-    let display: DisplayInfo
-    private var currentMode: DisplayModeInfo? { display.modes.first { $0.id == display.currentModeID } }
+    let modes: ModeChoices
+    private var display: DisplayInfo { modes.display }
+    private var currentMode: DisplayModeInfo? { modes.current }
     private var favorites: [FavoriteResolution] { model.preferences.favoriteResolutions[display.stableID] ?? [] }
     private var currentIsFavorite: Bool { currentMode.map { favorites.contains(FavoriteResolution(mode: $0)) } ?? false }
     private func toggleCurrentFavorite() {
@@ -25,7 +26,7 @@ struct DisplayCard: View {
                     Text(ModeChoices.scaleLabel(currentMode, for: display)).wizardFont(size: 12, weight: .semibold).foregroundStyle(accent)
                 }
             }
-            let choices = ModeChoices.scalePresets(display)
+            let choices = modes.scalePresets
             if !choices.isEmpty {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: min(choices.count, model.preferences.textSize == .standard ? 5 : 3)), spacing: 8) {
                     ForEach(choices) { mode in
@@ -50,21 +51,21 @@ struct DisplayCard: View {
         Menu {
             if let currentMode { Text(ModeChoices.exactLabel(currentMode, for: display)) }
             Menu("Exact resolutions") {
-                ForEach(ModeChoices.grouped(display)) { mode in
+                ForEach(modes.grouped) { mode in
                     Button("\(mode.id == display.currentModeID ? "✓ " : "")\(ModeChoices.exactLabel(mode, for: display))") { model.changeMode(mode.id, for: display) }
                 }
             }
             Menu("Favorites") {
                 Button(currentIsFavorite ? "Unfavorite current resolution" : "Favorite current resolution", action: toggleCurrentFavorite)
                     .disabled(currentMode == nil)
-                let available = ModeChoices.favorites(favorites, for: display)
+                let available = modes.favorites(favorites)
                 if !available.isEmpty { Divider() }
                 ForEach(available) { mode in
                     Button("\(mode.id == display.currentModeID ? "✓ " : "")\(ModeChoices.exactLabel(mode, for: display))") { model.changeMode(mode.id, for: display) }
                 }
             }
             Menu("Refresh rate") {
-                ForEach(display.modes.filter { $0.width == currentMode?.width && $0.height == currentMode?.height && $0.isHiDPI == currentMode?.isHiDPI }) { mode in
+                ForEach(modes.refreshRates) { mode in
                     Button("\(mode.id == display.currentModeID ? "✓ " : "")\(ModeChoices.refreshLabel(mode.refreshRate))") { model.changeMode(mode.id, for: display) }
                 }
             }

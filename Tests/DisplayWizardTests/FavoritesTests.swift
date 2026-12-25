@@ -39,7 +39,7 @@ struct FavoritesTests {
         let favorite = FavoriteResolution(width: 2560, height: 1440, isHiDPI: true)
         let unavailable = FavoriteResolution(width: 5000, height: 3000, isHiDPI: true)
         let saved = [favorite, unavailable, favorite]
-        #expect(ModeChoices.favorites(saved, for: display).map(\.id) == [51])
+        #expect(ModeChoices(display).favorites(saved).map(\.id) == [51])
         #expect(saved.count == 3)
     }
 

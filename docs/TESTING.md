@@ -1,5 +1,11 @@
 # Verification
 
+## Display refresh and preset checks
+
+The simulated display tests cover refresh during a pending brightness write, successful presets replacing stale readings, and recovery when a preset supersedes a slider adjustment and fails. The mode tests check that the active refresh rate selects the same resolution for both the exact-resolution menu and favorites.
+
+On a Mac, drag a brightness slider while refreshing. Check that other displays still update and the slider settles at the requested level. Change refresh rate, confirm the preview and verify that favorites and scale controls follow the new rate. After a failed preset, verify that the error is visible and each display shows its actual brightness or an unavailable status.
+
 ## Release 1.7.0
 
 - Release build passes on Apple Silicon with Swift 6 command-line tools and macOS 27.
